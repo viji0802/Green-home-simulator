@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Green Home 3D</title>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+
+<style>
+body { margin:0; overflow:hidden; font-family:Arial; }
+#canvas-container { position:absolute; left:0; top:0; }
+.side-panel {
+    position:fixed;
+    right:0;
+    top:0;
+    width:300px;
+    height:100%;
+    background:#0ec2b9;
+    padding:15px;
+    overflow:auto;
+}
+button { width:100%; padding:8px; margin-bottom:10px; }
+</style>
+</head>
+
+<body>
+
+<div id="canvas-container"></div>
+
+<div class="side-panel">
+<h2>Green Home Controls</h2>
+
+<button onclick="addRainwater()">Add Rainwater System</button>
+<button onclick="toggleDayNight()">Day / Night</button>
+<button onclick="toggleRotation()">Toggle Rotation</button>
+<hr>
+
+<h3>House Details</h3>
+
+<label>Length (ft)</label><br>
+<input type="number" id="length"><br>
+
+<label>Breadth (ft)</label><br>
+<input type="number" id="breadth"><br>
+
+<label>Monthly Salary (₹)</label><br>
+<input type="number" id="salary"><br>
+
+<label>Electricity Units Used</label><br>
+<input type="number" id="units"><br>
+
+<button onclick="calculateGreen()">Calculate Green Plan</button>
+
+<hr>
+
+<h3>Results</h3>
+<p>Energy Saved: <span id="energy">0</span></p>
+<p>Water Saved: <span id="water">0</span></p>
+<p>CO₂ Reduced: <span id="co2">0</span></p>
+<p>Total Cost: ₹<span id="cost">0</span></p>
+
+</div>
+
+<script>
+
+let scene, camera, renderer, controls;
+let house, roof, light;
+let angle = 0;
+let autoRotate = true;
+
+let energy = 0, water = 0, co2 = 0, cost = 0;
+let solarPanels = [];
+
+window.onload = function(){
+    init();
+    animate();
+};
+
+function init(){
+
+    scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x87ceeb);
+
+    camera = new THREE.PerspectiveCamera(
+        75,
+        (window.innerWidth - 300) / window.innerHeight,
+        0.1,
+        1000
+    );
+    camera.position.set(6,4,6);
+
+    renderer = new THREE.WebGLRenderer({antialias:true});
+    renderer.setSize(window.innerWidth - 300, window.innerHeight);
+    document.getElementById("canvas-container").appendChild(renderer.domElement);
+
+    controls = new THREE.OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+
+    light = new THREE.DirectionalLight(0xffffff,1);
+    light.position.set(5,10,7);
+    scene.add(light);
+
+    scene.add(new THREE.AmbientLight(0x404040));
+
+    const ground = new THREE.Mesh(
+        new THREE.PlaneGeometry(30,30),
+        new THREE.MeshPhongMaterial({color:0x4caf50, side:THREE.DoubleSide})
+    );
+    ground.rotation.x = -Math.PI/2;
+    scene.add(ground);
+
+    // House Base
+    house = new THREE.Mesh(
+        new THREE.BoxGeometry(2,1.5,2),
+        new THREE.MeshPhongMaterial({color:0x8d6e63})
+    );
+    house.position.y = 0.75;
+    scene.add(house);
+
+    // Flat Roof
+    roof = new THREE.Mesh(
+        new THREE.BoxGeometry(2.2,0.2,2.2),
+        new THREE.MeshPhongMaterial({color:0x4e342e})
+    );
+    roof.position.y = 0.85;
+    house.add(roof);
+
+    window.addEventListener("resize", onWindowResize);
+}
+
+function animate(){
+    requestAnimationFrame(animate);
+
+    if(autoRotate){
+        angle += 0.01;
+        camera.position.x = 6*Math.cos(angle);
+        camera.position.z = 6*Math.sin(angle);
+        camera.lookAt(scene.position);
+    }
+
+    controls.update();
+    renderer.render(scene,camera);
+}
+
+function onWindowResize(){
+    camera.aspect = (window.innerWidth - 300) / window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth - 300, window.innerHeight);
+}
+
+function updateResults(){
+    document.getElementById("energy").innerText = energy;
+    document.getElementById("water").innerText = water;
+    document.getElementById("co2").innerText = co2;
+    document.getElementById("cost").innerText = cost;
+}
+
+function toggleRotation(){
+    autoRotate = !autoRotate;
+}
+
+function toggleDayNight(){
+    if(scene.background.getHex() === 0x87ceeb){
+        scene.background = new THREE.Color(0x001f3f);
+        light.intensity = 0.3;
+    } else {
+        scene.background = new THREE.Color(0x87ceeb);
+        light.intensity = 1;
+    }
+}
+
+function addRainwater(){
+    const tank = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.5,0.5,1.5,32),
+        new THREE.MeshPhongMaterial({color:0x2196f3})
+    );
+    tank.position.set(3,0.75,0);
+    scene.add(tank);
+
+    water += 500;
+    cost += 20000;
+    updateResults();
+}
+
+function calculateGreen(){
+
+    let length = parseFloat(document.getElementById("length").value);
+    let breadth = parseFloat(document.getElementById("breadth").value);
+    let salary = parseFloat(document.getElementById("salary").value);
+    let units = parseFloat(document.getElementById("units").value);
+
+    if(isNaN(length) || isNaN(breadth) || isNaN(salary) || isNaN(units)){
+        alert("Please enter all details correctly!");
+        return;
+    }
+
+    // Remove old house completely
+    scene.remove(house);
+
+    // Convert ft to 3D scale (divide by 10 for scene)
+    let houseWidth = length / 10;
+    let houseDepth = breadth / 10;
+    let houseHeight = 1.5;
+
+    // Create new house
+    house = new THREE.Mesh(
+        new THREE.BoxGeometry(houseWidth, houseHeight, houseDepth),
+        new THREE.MeshPhongMaterial({color:0x8d6e63})
+    );
+    house.position.y = houseHeight / 2;
+    scene.add(house);
+
+    // Create new flat roof (slightly bigger)
+    let roofThickness = 0.2;
+    roof = new THREE.Mesh(
+        new THREE.BoxGeometry(houseWidth + 0.3, roofThickness, houseDepth + 0.3),
+        new THREE.MeshPhongMaterial({color:0x4e342e})
+    );
+    roof.position.y = houseHeight/2 + roofThickness/2;
+    house.add(roof);
+
+    // Solar Panel Calculation
+    let panels = Math.ceil(units / 150);
+
+    let roofWidth = houseWidth + 0.3;
+let roofDepth = houseDepth + 0.3;
+
+// Make panel size relative to roof size
+let panelWidth = roofWidth / 6;   // 6 panels across width
+let panelDepth = roofDepth / 5;   // 5 panels depth-wise
+
+// Add spacing between panels
+let gap = 0.05;
+
+let panelsPerRow = Math.floor(roofWidth / (panelWidth + gap));
+let rows = Math.ceil(panels / panelsPerRow);
+
+    
+    let count = 0;
+
+    for(let r=0; r<rows; r++){
+        for(let c=0; c<panelsPerRow; c++){
+
+            if(count >= panels) break;
+
+            const panel = new THREE.Mesh(
+                new THREE.BoxGeometry(panelWidth,0.05,panelDepth),
+                new THREE.MeshPhongMaterial({color:0x00008b})
+            );
+
+            panel.position.x = (-roofWidth/2) + panelWidth/2 + c*panelWidth;
+            panel.position.z = (-roofDepth/2) + panelDepth/2 + r*panelDepth;
+            panel.position.y = roofThickness/2 + 0.03;
+
+            roof.add(panel);
+            count++;
+        }
+    }
+
+    // Calculations
+    let area = length * breadth;
+    let monthlyBill = units * 6;
+
+    let solarCost = panels * 20000;
+    let constructionCost = area * 150;
+
+    let salaryPackage = salary < 25000 ? 20000 :
+                        salary < 60000 ? 50000 : 100000;
+
+    cost = constructionCost + solarCost + salaryPackage;
+
+    energy = panels * 120;
+    co2 = panels * 60;
+
+    updateResults();
+
+    alert(
+        "🏠 Area: "+area+" sq.ft\n"+
+        "💡 Monthly Bill: ₹"+monthlyBill+"\n"+
+        "☀ Solar Panels: "+panels+"\n"+
+        "💰 Total Cost: ₹"+cost
+    );
+}
+
+</script>
+
+</body>
+</html>
